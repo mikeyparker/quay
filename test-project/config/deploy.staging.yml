@@ -1,0 +1,57 @@
+# Kamal 2.x configuration for staging environment
+service: quay-test-app-staging
+
+# Docker image configuration
+image: quay-test-app
+
+# Staging server
+servers:
+  web:
+    - staging.example.com
+
+# Registry configuration
+# Update with your registry (Docker Hub, GitHub Container Registry, etc.)
+registry:
+  server: ghcr.io
+  username: <%= ENV['GITHUB_USER'] %>
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+# SSH configuration
+ssh:
+  user: deploy
+  # Use your deployment SSH key
+  # keys: ["~/.ssh/deploy_key"]
+
+# Proxy configuration (Kamal 2.x uses kamal-proxy)
+proxy:
+  ssl: true
+  host: staging.example.com
+  app_port: 3000
+
+# Environment variables
+env:
+  clear:
+    PORT: 3000
+    ENVIRONMENT: staging
+  secret:
+    - APP_SECRET
+    - DB_PASSWORD
+    - API_KEY
+
+# Builder configuration
+builder:
+  arch: amd64
+  multiarch: false
+
+# Healthcheck
+healthcheck:
+  path: /health
+  port: 3000
+  max_attempts: 10
+  interval: 10s
+  timeout: 5s
+
+# Volumes (if needed)
+# volumes:
+#   - "quay-test-app-staging-storage:/app/storage"

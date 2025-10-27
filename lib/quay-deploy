@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+#
+# Quay - Simple Analytics for Ops
+# Copyright (C) 2025 Mike Parker
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+#
+# For commercial licensing: hello@thequay.sh
+
+set -euo pipefail
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+info() { echo -e "${BLUE}ℹ${NC} $*"; }
+success() { echo -e "${GREEN}✓${NC} $*"; }
+error() { echo -e "${RED}✗${NC} $*" >&2; }
+warn() { echo -e "${YELLOW}⚠${NC} $*"; }
+
+QUAY_DIR=".quay"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+QUAY_BIN="$(dirname "$SCRIPT_DIR")/quay"
+
+show_help() {
+    cat << EOF
+Deploy to any environment with secrets automatically loaded
+
+USAGE:
+    quay deploy <environment> [options]
+
+ENVIRONMENTS:
+    local           Deploy locally with docker-compose
+    staging         Deploy to staging with Kamal
+    production      Deploy to production with Kamal
+    [custom]        Deploy to custom environment defined in .quay/config.yml
+
+OPTIONS:
+    --build-only    Only build, don't deploy
+    --skip-secrets  Don't load secrets (use existing env)
+    --dry-run       Show what would be deployed
+    --help          Show this help message
+
+DESCRIPTION:
+    Quay handles the entire deployment workflow:
+    1. Loads common secrets
+    2. Merges environment-specific secrets (overrides common)
+    3. Selects the appropriate deployment tool
+    4. Executes the deployment with all secrets loaded
+
+EXAMPLES:
+    quay deploy local                    # Local container with docker-compose
+    quay deploy staging                  # Deploy to staging servers
+    quay deploy production               # Deploy to production servers
+    quay deploy production --dry-run     # Preview production deployment
+
+DEPLOYMENT TOOLS:
+    local       → docker-compose
+    staging     → kamal (config/deploy.staging.yml)
+    production  → kamal (config/deploy.production.yml)
+    custom      → kamal (config/deploy.<env>.yml)
+
+SECRETS MERGING:
+    Common secrets are loaded first, then environment-specific secrets
+    override any common values. Example:
+
+    Common:      DB_PASSWORD="default"
+    Production:  DB_PASSWORD="secure-prod-pass"
+    Result:      DB_PASSWORD="secure-prod-pass" (production wins)
+
+REQUIREMENTS:
+    - docker-compose (for local deployments)
+    - kamal (for remote deployments)
+    - Quay secrets initialized (quay secrets init)
+EOF
+}
+
+check_quay_initialized() {
+    if [[ ! -d "$QUAY_DIR" ]]; then
+        error "Quay is not initialized in this directory"
+        info "Run 'quay init' first"
+        exit 1
+    fi
+}
+
+check_docker_compose() {
+    if ! command -v docker-compose &> /dev/null; then
+        error "docker-compose is not installed"
+        info "Install docker-compose to deploy locally"
+        exit 1
+    fi
+}
+
+check_kamal() {
+    if ! command -v kamal &> /dev/null; then
+        error "kamal is not installed"
+        info "Install kamal: gem install kamal"
+        exit 1
+    fi
+}
+
+load_secrets() {
+    local env="$1"
+    local skip_secrets="${2:-false}"
+
+    if [[ "$skip_secrets" == "true" ]]; then
+        info "Skipping secret loading (using existing environment)"
+        return 0
+    fi
+
+    info "Loading secrets for environment: $env"
+
+    # Load common secrets first
+    if [[ -d "$QUAY_DIR/secrets" ]] && ls "$QUAY_DIR/secrets"/common-*.age &>/dev/null; then
+        info "Loading common secrets..."
+        eval "$("$QUAY_BIN" secrets export 2>/dev/null || true)"
+    else
+        warn "No common secrets found"
+    fi
+
+    # Load environment-specific secrets (these override common)
+    # Note: "local" is a valid environment that can have its own secrets
+    if [[ -d "$QUAY_DIR/secrets" ]] && ls "$QUAY_DIR/secrets/${env}"-*.age &>/dev/null 2>&1; then
+        info "Loading $env-specific secrets (overriding common)..."
+        eval "$("$QUAY_BIN" secrets export --env "$env" 2>/dev/null || true)"
+    else
+        info "No $env-specific secrets found, using common only"
+    fi
+
+    success "Secrets loaded successfully"
+}
+
+deploy_local() {
+    local build_only="${1:-false}"
+    local dry_run="${2:-false}"
+
+    info "Deploying to local environment with docker-compose"
+
+    check_docker_compose
+
+    if [[ ! -f "docker-compose.yml" ]]; then
+        error "docker-compose.yml not found in current directory"
+        exit 1
+    fi
+
+    # Export secrets to .env file for docker-compose
+    # Export both common and local secrets (already loaded in environment)
+    info "Exporting secrets to .env file..."
+    {
+        "$QUAY_BIN" secrets export 2>/dev/null || true
+        "$QUAY_BIN" secrets export --env local 2>/dev/null || true
+    } > .env
+
+    if [[ "$dry_run" == "true" ]]; then
+        info "Dry run - would execute:"
+        echo "  docker-compose up --build"
+        info "Secrets in .env:"
+        cat .env | sed 's/=.*/=***/' # Show keys but hide values
+        return 0
+    fi
+
+    if [[ "$build_only" == "true" ]]; then
+        info "Building container..."
+        docker-compose build
+        success "Container built successfully"
+    else
+        info "Building and starting containers..."
+        docker-compose up --build -d
+        success "Containers deployed successfully"
+        echo ""
+        info "View logs: docker-compose logs -f"
+        info "Stop: docker-compose down"
+    fi
+}
+
+deploy_remote() {
+    local env="$1"
+    local build_only="${2:-false}"
+    local dry_run="${3:-false}"
+
+    info "Deploying to $env environment with Kamal"
+
+    check_kamal
+
+    # Determine config file
+    local config_file="config/deploy.yml"
+    if [[ "$env" != "production" ]]; then
+        config_file="config/deploy.${env}.yml"
+    fi
+
+    if [[ ! -f "$config_file" ]]; then
+        error "Kamal config not found: $config_file"
+        info "Create $config_file or run 'kamal init'"
+        exit 1
+    fi
+
+    if [[ "$dry_run" == "true" ]]; then
+        info "Dry run - would execute:"
+        echo "  kamal deploy -c $config_file"
+        info "Using config: $config_file"
+        info "Loaded secrets:"
+        env | grep -E "(APP_SECRET|DB_PASSWORD|API_KEY)" | sed 's/=.*/=***/' || echo "  (no secrets in environment)"
+        return 0
+    fi
+
+    if [[ "$build_only" == "true" ]]; then
+        info "Building application..."
+        kamal build -c "$config_file"
+        success "Application built successfully"
+    else
+        info "Deploying to $env..."
+        kamal deploy -c "$config_file"
+        success "Deployed successfully to $env"
+    fi
+}
+
+# Main deployment logic
+cmd_deploy() {
+    local env=""
+    local build_only=false
+    local skip_secrets=false
+    local dry_run=false
+
+    # Parse arguments
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --build-only)
+                build_only=true
+                shift
+                ;;
+            --skip-secrets)
+                skip_secrets=true
+                shift
+                ;;
+            --dry-run)
+                dry_run=true
+                shift
+                ;;
+            --help|-h)
+                show_help
+                exit 0
+                ;;
+            -*)
+                error "Unknown option: $1"
+                show_help
+                exit 1
+                ;;
+            *)
+                if [[ -z "$env" ]]; then
+                    env="$1"
+                    shift
+                else
+                    error "Too many arguments"
+                    show_help
+                    exit 1
+                fi
+                ;;
+        esac
+    done
+
+    if [[ -z "$env" ]]; then
+        error "Environment is required"
+        echo ""
+        show_help
+        exit 1
+    fi
+
+    check_quay_initialized
+
+    # Load secrets
+    load_secrets "$env" "$skip_secrets"
+
+    echo ""
+
+    # Deploy based on environment
+    case "$env" in
+        local)
+            deploy_local "$build_only" "$dry_run"
+            ;;
+        staging|production)
+            deploy_remote "$env" "$build_only" "$dry_run"
+            ;;
+        *)
+            # Custom environment
+            info "Deploying to custom environment: $env"
+            deploy_remote "$env" "$build_only" "$dry_run"
+            ;;
+    esac
+
+    echo ""
+    success "Deployment complete!"
+}
+
+# Main entry point
+main() {
+    if [[ $# -eq 0 ]]; then
+        show_help
+        exit 0
+    fi
+
+    cmd_deploy "$@"
+}
+
+main "$@"

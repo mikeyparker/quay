@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+#
+# Quay - Simple Analytics for Ops
+# Copyright (C) 2025 Mike Parker
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+#
+# For commercial licensing: hello@thequay.sh
+
+set -euo pipefail
+
+VERSION="0.1.2"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m' # No Color
+
+# Helper functions
+info() {
+    echo -e "${BLUE}ℹ${NC} $*"
+}
+
+success() {
+    echo -e "${GREEN}✓${NC} $*"
+}
+
+error() {
+    echo -e "${RED}✗${NC} $*" >&2
+}
+
+warn() {
+    echo -e "${YELLOW}⚠${NC} $*"
+}
+
+show_help() {
+    cat << EOF
+Quay v${VERSION} - Production-ready infrastructure for Kamal
+
+USAGE:
+    quay <command> [options]
+
+COMMANDS:
+    init            Initialize Quay in the current project
+    secrets         Manage encrypted secrets
+    deploy          Deploy to any environment (local, staging, production)
+    stop            Stop containers and clean up resources
+    version         Show version information
+    help            Show this help message
+
+EXAMPLES:
+    quay init                           # Initialize Quay
+    quay secrets init                   # Generate age encryption key
+    quay secrets set DB_PASSWORD "..."  # Store an encrypted secret
+    quay deploy local                   # Deploy locally with docker-compose
+    quay deploy staging                 # Deploy to staging
+    quay deploy production              # Deploy to production
+    quay stop local                     # Stop local containers
+    quay stop production                # Stop production containers
+
+For more information, visit: https://thequay.sh
+EOF
+}
+
+show_version() {
+    echo "Quay v${VERSION}"
+}
+
+# Main command router
+main() {
+    if [[ $# -eq 0 ]]; then
+        show_help
+        exit 0
+    fi
+
+    local command="$1"
+    shift
+
+    case "$command" in
+        init)
+            "$SCRIPT_DIR/lib/quay-init" "$@"
+            ;;
+        secrets)
+            "$SCRIPT_DIR/lib/quay-secrets" "$@"
+            ;;
+        deploy)
+            "$SCRIPT_DIR/lib/quay-deploy" "$@"
+            ;;
+        stop)
+            "$SCRIPT_DIR/lib/quay-stop" "$@"
+            ;;
+        version|--version|-v)
+            show_version
+            ;;
+        help|--help|-h)
+            show_help
+            ;;
+        *)
+            error "Unknown command: $command"
+            echo ""
+            show_help
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"

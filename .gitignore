@@ -1,0 +1,39 @@
+# Private keys - NEVER commit these!
+*.key
+*.pem
+*_rsa
+*_ed25519
+.quay/keys/
+
+# Test project (keep source files, ignore generated files)
+test-project/.quay/keys/
+test-project/node_modules/
+test-project/package-lock.json
+
+# Environment files with plaintext secrets
+.env
+.env.*
+!.env.example
+
+# Backup files
+*.backup-*
+*.rotated-*
+
+# macOS
+.DS_Store
+
+# Editor files
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# WIP
+SUMMARY.txt
+TODO.md
+thequay.code-workspace
+PROGRESS.md

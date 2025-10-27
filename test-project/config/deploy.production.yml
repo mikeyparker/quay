@@ -1,0 +1,85 @@
+# Kamal 2.x configuration for production environment
+service: quay-test-app
+
+# Docker image configuration
+image: quay-test-app
+
+# Production servers
+servers:
+  web:
+    hosts:
+      - production.example.com
+    # For multiple servers, add more hosts:
+    # - production-2.example.com
+    labels:
+      traefik.http.routers.quay-test-app.rule: Host(`example.com`)
+
+# Registry configuration
+# Update with your registry (Docker Hub, GitHub Container Registry, etc.)
+registry:
+  server: ghcr.io
+  username: <%= ENV['GITHUB_USER'] %>
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+# SSH configuration
+ssh:
+  user: deploy
+  # Use your deployment SSH key
+  # keys: ["~/.ssh/production_deploy_key"]
+
+# Proxy configuration (Kamal 2.x uses kamal-proxy)
+proxy:
+  ssl: true
+  host: example.com
+  app_port: 3000
+  # Automatic SSL with Let's Encrypt
+  # kamal-proxy handles this automatically
+
+# Environment variables
+env:
+  clear:
+    PORT: 3000
+    ENVIRONMENT: production
+    NODE_ENV: production
+  secret:
+    - APP_SECRET
+    - DB_PASSWORD
+    - API_KEY
+
+# Builder configuration
+builder:
+  arch: amd64
+  multiarch: false
+  # Use remote builder for production
+  remote:
+    arch: amd64
+
+# Healthcheck
+healthcheck:
+  path: /health
+  port: 3000
+  max_attempts: 10
+  interval: 10s
+  timeout: 5s
+
+# Volumes (if needed for persistent storage)
+# volumes:
+#   - "quay-test-app-storage:/app/storage"
+
+# Accessories (additional services like Redis, PostgreSQL)
+# accessories:
+#   redis:
+#     image: redis:7
+#     host: production.example.com
+#     port: 6379
+#     volumes:
+#       - /var/lib/redis:/data
+
+# Scheduled jobs (if needed)
+# jobs:
+#   cleanup:
+#     image: quay-test-app
+#     host: production.example.com
+#     cmd: node scripts/cleanup.js
+#     schedule: "0 2 * * *"  # Daily at 2 AM

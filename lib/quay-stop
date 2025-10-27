@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+#
+# Quay - Simple Analytics for Ops
+# Copyright (C) 2025 Mike Parker
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+#
+# For commercial licensing: hello@thequay.sh
+
+set -euo pipefail
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+info() { echo -e "${BLUE}ℹ${NC} $*"; }
+success() { echo -e "${GREEN}✓${NC} $*"; }
+error() { echo -e "${RED}✗${NC} $*" >&2; }
+warn() { echo -e "${YELLOW}⚠${NC} $*"; }
+
+QUAY_DIR=".quay"
+
+show_help() {
+    cat << EOF
+Stop containers and clean up resources
+
+USAGE:
+    quay stop <environment> [options]
+
+ENVIRONMENTS:
+    local           Stop local docker-compose containers
+    staging         Stop staging containers with Kamal
+    production      Stop production containers with Kamal
+    [custom]        Stop custom environment containers
+
+OPTIONS:
+    --volumes       Remove volumes (docker-compose only)
+    --remove        Completely remove containers (vs just stopping)
+    --keep-secrets  Keep .env file (local only, default: remove)
+    --help          Show this help message
+
+DESCRIPTION:
+    Quay handles container cleanup:
+    - local: Stops docker-compose containers and removes .env
+    - remote: Stops Kamal-managed containers on servers
+
+EXAMPLES:
+    quay stop local                      # Stop local containers, remove .env
+    quay stop local --volumes            # Stop and remove volumes
+    quay stop local --keep-secrets       # Stop but keep .env file
+    quay stop staging                    # Stop staging containers
+    quay stop production --remove        # Remove production containers
+
+REQUIREMENTS:
+    - docker-compose (for local environments)
+    - kamal (for remote environments)
+EOF
+}
+
+check_quay_initialized() {
+    if [[ ! -d "$QUAY_DIR" ]]; then
+        error "Quay is not initialized in this directory"
+        info "Run 'quay init' first"
+        exit 1
+    fi
+}
+
+check_docker_compose() {
+    if ! command -v docker-compose &> /dev/null; then
+        error "docker-compose is not installed"
+        exit 1
+    fi
+}
+
+check_kamal() {
+    if ! command -v kamal &> /dev/null; then
+        error "kamal is not installed"
+        info "Install kamal: gem install kamal"
+        exit 1
+    fi
+}
+
+stop_local() {
+    local remove_volumes="${1:-false}"
+    local keep_secrets="${2:-false}"
+
+    info "Stopping local docker-compose containers"
+
+    check_docker_compose
+
+    if [[ ! -f "docker-compose.yml" ]]; then
+        error "docker-compose.yml not found in current directory"
+        exit 1
+    fi
+
+    # Stop containers
+    local docker_args="down"
+    if [[ "$remove_volumes" == "true" ]]; then
+        docker_args="down -v"
+        info "Removing volumes..."
+    fi
+
+    docker-compose $docker_args
+    success "Containers stopped"
+
+    # Clean up .env file
+    if [[ "$keep_secrets" == "false" && -f ".env" ]]; then
+        info "Removing .env file..."
+        rm .env
+        success "Secrets cleaned up"
+    elif [[ "$keep_secrets" == "true" && -f ".env" ]]; then
+        warn "Keeping .env file (contains secrets)"
+    fi
+}
+
+stop_remote() {
+    local env="$1"
+    local remove_containers="${2:-false}"
+
+    info "Stopping $env environment with Kamal"
+
+    check_kamal
+
+    # Determine config file
+    local config_file="config/deploy.yml"
+    if [[ "$env" != "production" ]]; then
+        config_file="config/deploy.${env}.yml"
+    fi
+
+    if [[ ! -f "$config_file" ]]; then
+        error "Kamal config not found: $config_file"
+        exit 1
+    fi
+
+    if [[ "$remove_containers" == "true" ]]; then
+        info "Removing containers from $env..."
+        warn "This will completely remove the application containers"
+        read -p "Continue? (y/N): " -r
+        echo
+        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+            info "Aborted"
+            exit 0
+        fi
+        kamal remove -c "$config_file"
+        success "Containers removed from $env"
+    else
+        info "Stopping containers on $env..."
+        kamal app stop -c "$config_file"
+        success "Containers stopped on $env"
+        echo ""
+        info "To restart: quay deploy $env"
+        info "To remove completely: quay stop $env --remove"
+    fi
+}
+
+# Main stop logic
+cmd_stop() {
+    local env=""
+    local remove_volumes=false
+    local remove_containers=false
+    local keep_secrets=false
+
+    # Parse arguments
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --volumes)
+                remove_volumes=true
+                shift
+                ;;
+            --remove)
+                remove_containers=true
+                shift
+                ;;
+            --keep-secrets)
+                keep_secrets=true
+                shift
+                ;;
+            --help|-h)
+                show_help
+                exit 0
+                ;;
+            -*)
+                error "Unknown option: $1"
+                show_help
+                exit 1
+                ;;
+            *)
+                if [[ -z "$env" ]]; then
+                    env="$1"
+                    shift
+                else
+                    error "Too many arguments"
+                    show_help
+                    exit 1
+                fi
+                ;;
+        esac
+    done
+
+    if [[ -z "$env" ]]; then
+        error "Environment is required"
+        echo ""
+        show_help
+        exit 1
+    fi
+
+    check_quay_initialized
+
+    echo ""
+
+    # Stop based on environment
+    case "$env" in
+        local)
+            stop_local "$remove_volumes" "$keep_secrets"
+            ;;
+        staging|production)
+            stop_remote "$env" "$remove_containers"
+            ;;
+        *)
+            # Custom environment
+            info "Stopping custom environment: $env"
+            stop_remote "$env" "$remove_containers"
+            ;;
+    esac
+
+    echo ""
+    success "Stop complete!"
+}
+
+# Main entry point
+main() {
+    if [[ $# -eq 0 ]]; then
+        show_help
+        exit 0
+    fi
+
+    cmd_stop "$@"
+}
+
+main "$@"

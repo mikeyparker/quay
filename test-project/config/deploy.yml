@@ -1,0 +1,57 @@
+# Kamal 2.x configuration for local Docker deployment
+service: quay-test-app
+
+# Docker image configuration
+image: quay-test-app
+
+# Deploy to local Docker
+servers:
+  web:
+    - localhost
+
+# Registry configuration (using local Docker)
+registry:
+  # For local testing, we'll use local images
+  # No need to push to a remote registry
+  server: localhost
+  username: local
+  password: local
+
+# SSH configuration for local deployment
+ssh:
+  user: <%= ENV['USER'] %>
+  # For local deployment, we can use SSH to localhost
+  # Make sure you have SSH running: sudo systemsetup -setremotelogin on
+
+# Proxy configuration (Kamal 2.x uses kamal-proxy, not Traefik)
+proxy:
+  ssl: false
+  host: localhost
+  # Port mapping
+  app_port: 3000
+  # kamal-proxy will handle routing
+
+# Environment variables (loaded from Quay secrets)
+env:
+  clear:
+    PORT: 3000
+    ENVIRONMENT: development
+  secret:
+    - APP_SECRET
+    - DB_PASSWORD
+    - API_KEY
+
+# Builder configuration
+builder:
+  arch: amd64
+  # Use local Docker buildx
+  local:
+    arch: amd64
+    host: unix:///var/run/docker.sock
+
+# Healthcheck
+healthcheck:
+  path: /health
+  port: 3000
+  max_attempts: 10
+  interval: 10s

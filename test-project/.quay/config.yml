@@ -1,0 +1,21 @@
+# Quay Configuration
+# https://thequay.sh/docs/configuration
+
+version: 1
+
+# Environment definitions
+environments:
+  # staging:
+  #   host: staging.example.com
+  #   user: deploy
+  #   ssh_port: 22
+
+  # production:
+  #   host: production.example.com
+  #   user: deploy
+  #   ssh_port: 22
+
+# Project settings
+project:
+  name: my-project
+  # kamal_config: config/deploy.yml

@@ -1,0 +1,16 @@
+{
+  "name": "quay-test-app",
+  "version": "1.0.0",
+  "description": "Simple test application for Quay and Kamal local deployment",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "keywords": ["quay", "kamal", "docker", "test"],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2"
+  }
+}

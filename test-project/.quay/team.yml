@@ -1,0 +1,12 @@
+# Team Access Management
+# https://thequay.sh/docs/team-access
+
+team:
+  # Example team member:
+  # - name: Mike Parker
+  #   email: mike@example.com
+  #   ssh_key: ssh-ed25519 AAAA...
+  #   age_pubkey: age1...
+  #   access:
+  #     - staging
+  #     - production

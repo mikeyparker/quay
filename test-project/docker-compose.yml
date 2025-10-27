@@ -1,0 +1,23 @@
+version: '3.8'
+
+services:
+  web:
+    build: .
+    image: quay-test-app:latest
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - ENVIRONMENT=development
+      - APP_SECRET=${APP_SECRET:-default-secret}
+      - DB_PASSWORD=${DB_PASSWORD:-default-password}
+      - API_KEY=${API_KEY:-default-api-key}
+    env_file:
+      - .env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
